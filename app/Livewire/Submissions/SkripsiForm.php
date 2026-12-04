@@ -14,6 +14,7 @@ use App\Models\DocumentFile;
 use App\Models\Submission;
 use App\Models\User;
 use App\Services\AcademicApiService;
+use App\Services\DocumentRenderingService;
 use App\Services\PdfSecurityValidator;
 use App\Services\SubmissionWorkflowService;
 use Illuminate\Support\Facades\Auth;
@@ -272,6 +273,7 @@ class SkripsiForm extends Component
 
             if ($existing) {
                 $pdfValidator->deleteStoredFile($existing->storage_disk, $existing->stored_path);
+                app(DocumentRenderingService::class)->clearExistingPages($existing);
                 $existing->update([
                     'storage_disk' => $stored['storage_disk'],
                     'stored_path' => $stored['stored_path'],

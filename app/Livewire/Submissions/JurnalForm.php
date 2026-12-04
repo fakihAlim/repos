@@ -14,6 +14,7 @@ use App\Models\DocumentFile;
 use App\Models\Submission;
 use App\Models\User;
 use App\Services\AcademicApiService;
+use App\Services\DocumentRenderingService;
 use App\Services\PdfSecurityValidator;
 use App\Services\SubmissionWorkflowService;
 use Illuminate\Support\Facades\Auth;
@@ -259,6 +260,7 @@ class JurnalForm extends Component
             $existing = $submission->files()->first();
             if ($existing) {
                 $pdfValidator->deleteStoredFile($existing->storage_disk, $existing->stored_path);
+                app(DocumentRenderingService::class)->clearExistingPages($existing);
                 $existing->update([
                     'section_type' => $section,
                     'sort_order' => $section->sortOrder(),

@@ -14,8 +14,11 @@ use Illuminate\View\View;
 
 class DocumentViewerController extends Controller
 {
-    public function show(Request $request, DocumentFile $documentFile): View
-    {
+    public function show(
+        Request $request,
+        DocumentFile $documentFile,
+        DocumentRenderingService $renderingService
+    ): View {
         $documentFile->load('submission.author');
 
         Gate::authorize('viewContent', $documentFile);
@@ -33,8 +36,8 @@ class DocumentViewerController extends Controller
         }
 
         $ttl = (int) config('repository.signed_url_ttl_seconds', 60);
-        $totalPages = max(1, (int) $documentFile->page_count);
-        $preloadCount = min(15, $totalPages);
+        $totalPages = max(1, $renderingService->ensurePageCount($documentFile));
+        $preloadCount = min(20, $totalPages);
         $signedPageUrls = [];
         $sid = $this->sessionBindingToken($request);
 
@@ -59,31 +62,43 @@ class DocumentViewerController extends Controller
         ]);
     }
 
-    public function signPage(Request $request, DocumentFile $documentFile): JsonResponse
-    {
+    public function signPage(
+        Request $request,
+        DocumentFile $documentFile,
+        DocumentRenderingService $renderingService
+    ): JsonResponse {
         $documentFile->load('submission');
         Gate::authorize('viewContent', $documentFile);
 
+        $totalPages = max(1, $renderingService->ensurePageCount($documentFile));
         $page = max(1, (int) $request->integer('page', 1));
-        if ($documentFile->page_count > 0 && $page > $documentFile->page_count) {
+        if ($page > $totalPages) {
             abort(404);
         }
 
         $ttl = (int) config('repository.signed_url_ttl_seconds', 60);
-        $signedUrl = URL::temporarySignedRoute(
-            'documents.page',
-            now()->addSeconds($ttl),
-            [
-                'documentFile' => $documentFile->uuid,
-                'page' => $page,
-                'sid' => $this->sessionBindingToken($request),
-            ]
-        );
+        $sid = $this->sessionBindingToken($request);
+        $expiresAt = now()->addSeconds($ttl);
+
+        $batchEnd = min($totalPages, $page + 9);
+        $batch = [];
+        for ($p = $page; $p <= $batchEnd; $p++) {
+            $batch[$p] = URL::temporarySignedRoute(
+                'documents.page',
+                $expiresAt,
+                [
+                    'documentFile' => $documentFile->uuid,
+                    'page' => $p,
+                    'sid' => $sid,
+                ]
+            );
+        }
 
         return response()->json([
-            'url' => $signedUrl,
+            'url' => $batch[$page],
+            'batch' => $batch,
             'page' => $page,
-            'total_pages' => max(1, (int) $documentFile->page_count),
+            'total_pages' => $totalPages,
         ]);
     }
 

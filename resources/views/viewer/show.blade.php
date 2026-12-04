@@ -162,6 +162,14 @@
         if (data.total_pages && data.total_pages > totalPages) {
             syncPageSlots(data.total_pages);
         }
+        if (data.batch && typeof data.batch === 'object') {
+            Object.keys(data.batch).forEach(function (k) {
+                const pageNum = parseInt(k, 10);
+                if (pageNum !== page) {
+                    preSignedUrls[pageNum] = data.batch[k];
+                }
+            });
+        }
         return data.url;
     }
 
