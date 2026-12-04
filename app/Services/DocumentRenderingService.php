@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Enums\RenderStatus;
 use App\Models\DocumentFile;
 use App\Models\User;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Storage;
@@ -41,13 +42,13 @@ class DocumentRenderingService
 
             $this->clearExistingPages($documentFile);
 
-            $dpi = max(72, min(200, (int) config('repository.render_dpi', 130)));
-            $quality = max(50, min(95, (int) config('repository.webp_quality', 80)));
+            $dpi = max(72, min(200, (int) config('repository.render_dpi', 110)));
+            $quality = max(50, min(95, (int) config('repository.webp_quality', 75)));
             $prefix = $tempDir.'/page';
 
             $result = Process::timeout(150)->run([
                 (string) config('repository.pdftoppm_bin', 'pdftoppm'),
-                '-png',
+                '-jpeg',
                 '-r',
                 (string) $dpi,
                 $localPdf,
@@ -58,13 +59,13 @@ class DocumentRenderingService
                 throw new RuntimeException('pdftoppm failed: '.$result->errorOutput());
             }
 
-            $pngFiles = glob($tempDir.'/page-*.png') ?: [];
-            natsort($pngFiles);
+            $renderedFiles = glob($tempDir.'/page-*.jpg') ?: [];
+            natsort($renderedFiles);
 
             $pageNumber = 0;
-            foreach ($pngFiles as $pngPath) {
+            foreach ($renderedFiles as $jpgPath) {
                 $pageNumber++;
-                $webpData = $this->convertPngToWebp($pngPath, $quality);
+                $webpData = $this->convertImageToWebp($jpgPath, $quality);
                 $disk->put($documentFile->pageWebpPath($pageNumber), $webpData);
             }
 
@@ -92,6 +93,20 @@ class DocumentRenderingService
         $disk = Storage::disk($documentFile->storage_disk);
         $webpPath = $documentFile->pageWebpPath($page);
 
+        if (! $disk->exists($webpPath)) {
+            $lock = Cache::lock("render-doc:{$documentFile->uuid}", 30);
+            if ($lock->get()) {
+                try {
+                    if (! $disk->exists($webpPath)) {
+                        $this->processDocumentFile($documentFile);
+                        $documentFile->refresh();
+                    }
+                } finally {
+                    $lock->release();
+                }
+            }
+        }
+
         if ($disk->exists($webpPath)) {
             $rawWebp = $disk->get($webpPath);
         } else {
@@ -117,11 +132,11 @@ class DocumentRenderingService
 
             if ($fontPath !== null) {
                 $fontSize = max(11, (int) round($width / 55));
-                $stepX = max(360, (int) round($width / 2.2));
-                $stepY = max(220, (int) round($height / 4.2));
+                $stepX = max(420, (int) round($width / 1.9));
+                $stepY = max(280, (int) round($height / 3.2));
 
-                for ($y = 140; $y < $height + 150; $y += $stepY) {
-                    for ($x = -120; $x < $width + 100; $x += $stepX) {
+                for ($y = 160; $y < $height + 150; $y += $stepY) {
+                    for ($x = -80; $x < $width + 100; $x += $stepX) {
                         imagettftext($image, $fontSize, 28, $x, $y, $color, $fontPath, $watermarkText);
                     }
                 }
@@ -159,11 +174,11 @@ class DocumentRenderingService
             }
 
             $outPrefix = $tempDir.'/single';
-            $dpi = max(72, min(200, (int) config('repository.render_dpi', 130)));
+            $dpi = max(72, min(200, (int) config('repository.render_dpi', 110)));
 
             $result = Process::timeout(60)->run([
                 (string) config('repository.pdftoppm_bin', 'pdftoppm'),
-                '-png',
+                '-jpeg',
                 '-r',
                 (string) $dpi,
                 '-f',
@@ -175,13 +190,13 @@ class DocumentRenderingService
                 $outPrefix,
             ]);
 
-            if (! $result->successful() || ! file_exists($outPrefix.'.png')) {
+            if (! $result->successful() || ! file_exists($outPrefix.'.jpg')) {
                 throw new RuntimeException('On-demand page rendering failed.');
             }
 
-            $webpData = $this->convertPngToWebp(
-                $outPrefix.'.png',
-                (int) config('repository.webp_quality', 80)
+            $webpData = $this->convertImageToWebp(
+                $outPrefix.'.jpg',
+                (int) config('repository.webp_quality', 75)
             );
 
             $disk->put($documentFile->pageWebpPath($page), $webpData);
@@ -236,20 +251,21 @@ class DocumentRenderingService
         }
     }
 
-    private function convertPngToWebp(string $pngPath, int $quality): string
+    private function convertImageToWebp(string $imagePath, int $quality): string
     {
-        $png = @imagecreatefrompng($pngPath);
-        if (! $png) {
-            throw new RuntimeException('Failed to read PNG page.');
+        $bytes = @file_get_contents($imagePath);
+        $img = $bytes !== false ? @imagecreatefromstring($bytes) : false;
+        if (! $img) {
+            throw new RuntimeException('Failed to read rendered page image.');
         }
 
         try {
             ob_start();
-            imagewebp($png, null, $quality);
+            imagewebp($img, null, $quality);
 
             return (string) ob_get_clean();
         } finally {
-            imagedestroy($png);
+            imagedestroy($img);
         }
     }
 

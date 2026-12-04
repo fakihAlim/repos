@@ -33,21 +33,27 @@ class DocumentViewerController extends Controller
         }
 
         $ttl = (int) config('repository.signed_url_ttl_seconds', 60);
-        $initialPageUrl = URL::temporarySignedRoute(
-            'documents.page',
-            now()->addSeconds($ttl),
-            [
-                'documentFile' => $documentFile->uuid,
-                'page' => 1,
-            ]
-        );
+        $totalPages = max(1, (int) $documentFile->page_count);
+        $preloadCount = min(15, $totalPages);
+        $signedPageUrls = [];
+
+        for ($p = 1; $p <= $preloadCount; $p++) {
+            $signedPageUrls[$p] = URL::temporarySignedRoute(
+                'documents.page',
+                now()->addSeconds($ttl),
+                [
+                    'documentFile' => $documentFile->uuid,
+                    'page' => $p,
+                ]
+            );
+        }
 
         return view('viewer.show', [
             'documentFile' => $documentFile,
             'submission' => $documentFile->submission,
-            'initialPageUrl' => $initialPageUrl,
+            'signedPageUrls' => $signedPageUrls,
             'signEndpoint' => route('documents.sign-page', ['documentFile' => $documentFile->uuid]),
-            'totalPages' => max(1, (int) $documentFile->page_count),
+            'totalPages' => $totalPages,
         ]);
     }
 

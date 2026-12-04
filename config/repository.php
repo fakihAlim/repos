@@ -12,8 +12,8 @@ return [
     'pdftoppm_bin' => env('PDFTOPPM_BIN', 'pdftoppm'),
     'pdfinfo_bin' => env('PDFINFO_BIN', 'pdfinfo'),
     'ghostscript_bin' => env('GHOSTSCRIPT_BIN', ''),
-    'render_dpi' => (int) env('REPOSITORY_RENDER_DPI', 130),
-    'webp_quality' => (int) env('REPOSITORY_WEBP_QUALITY', 80),
+    'render_dpi' => (int) env('REPOSITORY_RENDER_DPI', 110),
+    'webp_quality' => (int) env('REPOSITORY_WEBP_QUALITY', 75),
 
     'signed_url_ttl_seconds' => 60,
 

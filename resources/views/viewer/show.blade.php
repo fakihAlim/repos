@@ -47,9 +47,13 @@
     const signEndpoint = @json($signEndpoint);
     const csrfToken = document.querySelector('meta[name="csrf-token"]').getAttribute('content');
     let totalPages = {{ (int) $totalPages }};
-    let initialUrl = @json($initialPageUrl);
+    const preSignedUrls = @json($signedPageUrls);
+
     const loadedPages = new Set();
-    const loadingPages = new Set();
+    const queuedPages = [];
+    const queuedSet = new Set();
+    let activeWorkers = 0;
+    const maxConcurrency = 2;
 
     function blockEvent(e) {
         e.preventDefault();
@@ -67,10 +71,10 @@
         }
     });
 
-    async function fetchSignedUrl(page) {
-        if (page === 1 && initialUrl) {
-            const url = initialUrl;
-            initialUrl = null;
+    async function getSignedUrl(page, forceRefresh) {
+        if (!forceRefresh && preSignedUrls[page]) {
+            const url = preSignedUrls[page];
+            delete preSignedUrls[page];
             return url;
         }
 
@@ -95,17 +99,26 @@
         return data.url;
     }
 
-    async function renderPage(page, wrapper, canvas, statusEl) {
-        if (loadedPages.has(page) || loadingPages.has(page)) {
+    async function renderPage(page) {
+        const wrapper = pagesStack.querySelector('[data-page="' + page + '"]');
+        if (!wrapper || loadedPages.has(page)) {
             return;
         }
-        loadingPages.add(page);
+
+        const canvas = wrapper.querySelector('canvas');
+        const statusEl = wrapper.querySelector('.page-status');
         statusEl.textContent = 'Memuat halaman ' + page + '...';
         statusEl.classList.remove('hidden');
 
         try {
-            const signedUrl = await fetchSignedUrl(page);
-            const imgRes = await fetch(signedUrl, { credentials: 'same-origin' });
+            let signedUrl = await getSignedUrl(page, false);
+            let imgRes = await fetch(signedUrl, { credentials: 'same-origin' });
+
+            if (imgRes.status === 403) {
+                signedUrl = await getSignedUrl(page, true);
+                imgRes = await fetch(signedUrl, { credentials: 'same-origin' });
+            }
+
             if (!imgRes.ok) {
                 throw new Error('Halaman ' + page + ' gagal dimuat');
             }
@@ -129,9 +142,29 @@
             statusEl.classList.add('hidden');
         } catch (err) {
             statusEl.textContent = err.message || 'Gagal menampilkan halaman.';
-        } finally {
-            loadingPages.delete(page);
         }
+    }
+
+    function pumpQueue() {
+        while (activeWorkers < maxConcurrency && queuedPages.length > 0) {
+            const page = queuedPages.shift();
+            queuedSet.delete(page);
+            activeWorkers++;
+            renderPage(page).finally(function () {
+                activeWorkers--;
+                pumpQueue();
+            });
+        }
+    }
+
+    function enqueuePage(page) {
+        if (loadedPages.has(page) || queuedSet.has(page)) {
+            return;
+        }
+        queuedSet.add(page);
+        queuedPages.push(page);
+        queuedPages.sort(function (a, b) { return a - b; });
+        pumpQueue();
     }
 
     const observer = new IntersectionObserver(function (entries) {
@@ -139,16 +172,13 @@
             if (!entry.isIntersecting) {
                 return;
             }
-            const wrapper = entry.target;
-            const page = parseInt(wrapper.dataset.page, 10);
-            const canvas = wrapper.querySelector('canvas');
-            const statusEl = wrapper.querySelector('.page-status');
-            renderPage(page, wrapper, canvas, statusEl);
-            observer.unobserve(wrapper);
+            const page = parseInt(entry.target.dataset.page, 10);
+            enqueuePage(page);
+            observer.unobserve(entry.target);
         });
     }, {
         root: null,
-        rootMargin: '600px 0px',
+        rootMargin: '350px 0px',
         threshold: 0.01
     });
 
