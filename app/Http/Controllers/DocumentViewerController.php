@@ -103,6 +103,7 @@ class DocumentViewerController extends Controller
             'Cache-Control' => 'no-store, no-cache, must-revalidate, private, max-age=0',
             'Pragma' => 'no-cache',
             'X-Content-Type-Options' => 'nosniff',
+            'X-Total-Pages' => (string) max(1, (int) $documentFile->fresh()->page_count),
         ]);
     }
 }

@@ -1,4 +1,4 @@
-@extends('layouts.app', ['title' => $documentFile->section_type->label().' — '.$submission->title])
+@extends('layouts.public', ['title' => $documentFile->section_type->label().' — '.$submission->title])
 
 @push('styles')
 <style>
@@ -17,52 +17,39 @@
 @endpush
 
 @section('content')
-<div class="mb-4 flex flex-wrap items-center justify-between gap-3">
-    <div>
-        <a href="{{ route('works.show', $submission->uuid) }}" class="text-sm text-blue-700 hover:underline">
+<div class="mb-3 flex flex-wrap items-center justify-between gap-3 bg-white border border-slate-300 rounded-md px-4 py-3">
+    <div class="min-w-0">
+        <a href="{{ route('works.show', $submission->uuid) }}" class="text-xs font-semibold text-blue-800 hover:underline">
             Kembali ke Detail Karya
         </a>
-        <h1 class="text-base font-semibold text-blue-950 mt-1">
+        <h1 class="text-sm sm:text-base font-bold text-blue-950 mt-0.5 truncate">
             {{ $documentFile->section_type->label() }} — {{ $submission->title }}
         </h1>
     </div>
 
-    <div class="flex items-center gap-2">
-        <button type="button" id="btn-prev" class="px-3 py-1.5 rounded border border-slate-300 bg-white hover:bg-slate-50 text-sm text-slate-700 cursor-pointer disabled:opacity-40">
-            Sebelumnya
-        </button>
-        <span class="text-sm text-slate-700 px-2">
-            Halaman <span id="page-current">1</span> / <span id="page-total">{{ $totalPages }}</span>
-        </span>
-        <button type="button" id="btn-next" class="px-3 py-1.5 rounded border border-slate-300 bg-white hover:bg-slate-50 text-sm text-slate-700 cursor-pointer disabled:opacity-40">
-            Berikutnya
-        </button>
+    <div class="text-xs font-semibold text-slate-700 shrink-0">
+        Total <span id="page-total">{{ $totalPages }}</span> halaman
     </div>
 </div>
 
-<div id="viewer-container" class="secure-viewer-surface bg-slate-200 border border-slate-300 rounded-lg p-4 flex flex-col items-center justify-center min-h-[70vh]">
-    <div id="viewer-status" class="text-sm text-slate-600 mb-2">Memuat halaman...</div>
-    <canvas id="document-canvas" class="max-w-full bg-white shadow-sm"></canvas>
+<div id="viewer-container" class="secure-viewer-surface bg-slate-200 border border-slate-300 rounded-md p-3 sm:p-5 space-y-4">
+    <div id="pages-stack" class="flex flex-col items-center gap-4"></div>
 </div>
 @endsection
 
 @push('scripts')
 <script>
 (function () {
-    const canvas = document.getElementById('document-canvas');
-    const ctx = canvas.getContext('2d');
-    const statusEl = document.getElementById('viewer-status');
-    const currentEl = document.getElementById('page-current');
-    const totalEl = document.getElementById('page-total');
-    const btnPrev = document.getElementById('btn-prev');
-    const btnNext = document.getElementById('btn-next');
     const surface = document.getElementById('viewer-container');
+    const pagesStack = document.getElementById('pages-stack');
+    const totalEl = document.getElementById('page-total');
 
     const signEndpoint = @json($signEndpoint);
     const csrfToken = document.querySelector('meta[name="csrf-token"]').getAttribute('content');
-    let currentPage = 1;
     let totalPages = {{ (int) $totalPages }};
     let initialUrl = @json($initialPageUrl);
+    const loadedPages = new Set();
+    const loadingPages = new Set();
 
     function blockEvent(e) {
         e.preventDefault();
@@ -72,7 +59,6 @@
     surface.addEventListener('contextmenu', blockEvent);
     surface.addEventListener('dragstart', blockEvent);
     surface.addEventListener('selectstart', blockEvent);
-    canvas.addEventListener('contextmenu', blockEvent);
 
     document.addEventListener('keydown', function (e) {
         const key = (e.key || '').toLowerCase();
@@ -103,22 +89,30 @@
         }
 
         const data = await res.json();
-        totalPages = data.total_pages || totalPages;
-        totalEl.textContent = totalPages;
+        if (data.total_pages && data.total_pages > totalPages) {
+            syncPageSlots(data.total_pages);
+        }
         return data.url;
     }
 
-    async function loadPage(page) {
+    async function renderPage(page, wrapper, canvas, statusEl) {
+        if (loadedPages.has(page) || loadingPages.has(page)) {
+            return;
+        }
+        loadingPages.add(page);
         statusEl.textContent = 'Memuat halaman ' + page + '...';
         statusEl.classList.remove('hidden');
-        btnPrev.disabled = true;
-        btnNext.disabled = true;
 
         try {
             const signedUrl = await fetchSignedUrl(page);
             const imgRes = await fetch(signedUrl, { credentials: 'same-origin' });
             if (!imgRes.ok) {
-                throw new Error('Dokumen gagal dimuat');
+                throw new Error('Halaman ' + page + ' gagal dimuat');
+            }
+
+            const headerTotal = parseInt(imgRes.headers.get('X-Total-Pages') || '0', 10);
+            if (headerTotal > totalPages) {
+                syncPageSlots(headerTotal);
             }
 
             const blob = await imgRes.blob();
@@ -126,34 +120,67 @@
 
             canvas.width = bitmap.width;
             canvas.height = bitmap.height;
+            const ctx = canvas.getContext('2d');
             ctx.clearRect(0, 0, canvas.width, canvas.height);
             ctx.drawImage(bitmap, 0, 0);
             bitmap.close();
 
-            currentPage = page;
-            currentEl.textContent = currentPage;
+            loadedPages.add(page);
             statusEl.classList.add('hidden');
         } catch (err) {
-            statusEl.textContent = err.message || 'Gagal menampilkan halaman dokumen.';
+            statusEl.textContent = err.message || 'Gagal menampilkan halaman.';
         } finally {
-            btnPrev.disabled = currentPage <= 1;
-            btnNext.disabled = currentPage >= totalPages;
+            loadingPages.delete(page);
         }
     }
 
-    btnPrev.addEventListener('click', function () {
-        if (currentPage > 1) {
-            loadPage(currentPage - 1);
-        }
+    const observer = new IntersectionObserver(function (entries) {
+        entries.forEach(function (entry) {
+            if (!entry.isIntersecting) {
+                return;
+            }
+            const wrapper = entry.target;
+            const page = parseInt(wrapper.dataset.page, 10);
+            const canvas = wrapper.querySelector('canvas');
+            const statusEl = wrapper.querySelector('.page-status');
+            renderPage(page, wrapper, canvas, statusEl);
+            observer.unobserve(wrapper);
+        });
+    }, {
+        root: null,
+        rootMargin: '600px 0px',
+        threshold: 0.01
     });
 
-    btnNext.addEventListener('click', function () {
-        if (currentPage < totalPages) {
-            loadPage(currentPage + 1);
-        }
-    });
+    function createPageSlot(page) {
+        const wrapper = document.createElement('div');
+        wrapper.dataset.page = String(page);
+        wrapper.className = 'w-full max-w-4xl bg-white border border-slate-300 shadow-sm flex flex-col items-center justify-center min-h-[240px]';
 
-    loadPage(1);
+        const statusEl = document.createElement('div');
+        statusEl.className = 'page-status text-xs font-medium text-slate-600 py-4';
+        statusEl.textContent = 'Menyiapkan halaman ' + page + '...';
+
+        const canvas = document.createElement('canvas');
+        canvas.className = 'max-w-full block';
+        canvas.addEventListener('contextmenu', blockEvent);
+
+        wrapper.appendChild(statusEl);
+        wrapper.appendChild(canvas);
+        pagesStack.appendChild(wrapper);
+        observer.observe(wrapper);
+    }
+
+    function syncPageSlots(newTotal) {
+        const existingCount = pagesStack.children.length;
+        totalPages = newTotal;
+        totalEl.textContent = totalPages;
+        for (let p = existingCount + 1; p <= totalPages; p++) {
+            createPageSlot(p);
+        }
+    }
+
+    syncPageSlots(totalPages);
 })();
 </script>
 @endpush
