@@ -1,0 +1,109 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Enums\AccessLevel;
+use App\Enums\SectionType;
+use App\Enums\SubmissionStatus;
+use App\Enums\SubmissionType;
+use App\Enums\UserType;
+use App\Models\DocumentFile;
+use App\Models\Submission;
+use App\Models\User;
+use App\Services\DocumentRenderingService;
+use Barryvdh\DomPDF\Facade\Pdf;
+use Database\Seeders\RoleAndPermissionSeeder;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Facades\URL;
+use Tests\TestCase;
+
+class SecureViewerAndMetadataTest extends TestCase
+{
+    use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->seed(RoleAndPermissionSeeder::class);
+        Storage::fake('private');
+    }
+
+    public function test_signed_url_streams_watermarked_webp_and_blocks_unsigned_requests(): void
+    {
+        $student = User::query()->create([
+            'nim_nidn' => '21051077',
+            'name' => 'Rizky Pratama',
+            'email' => '21051077@student.kampus.ac.id',
+            'password' => 'password123',
+            'user_type' => UserType::Mahasiswa,
+            'is_active' => true,
+        ]);
+        $student->assignRole('mahasiswa');
+
+        $submission = Submission::query()->create([
+            'type' => SubmissionType::Skripsi,
+            'author_id' => $student->id,
+            'submitted_by_id' => $student->id,
+            'title' => 'Deteksi Anomali Jaringan Kampus',
+            'abstract_id' => 'Abstrak singkat.',
+            'keywords' => 'jaringan, anomali',
+            'year' => 2026,
+            'status' => SubmissionStatus::Published,
+            'published_at' => now(),
+        ]);
+
+        // Generate a real PDF bytes using DomPDF so pdftoppm + GD render a real page
+        $pdfBytes = Pdf::loadHTML('<h1>Bab 1 Pendahuluan</h1><p>Konten uji watermark.</p>')->output();
+        $storedPath = "documents/{$submission->uuid}/bab1.pdf";
+        Storage::disk('private')->put($storedPath, $pdfBytes);
+
+        $file = DocumentFile::query()->create([
+            'submission_id' => $submission->id,
+            'section_type' => SectionType::Bab1,
+            'sort_order' => 3,
+            'storage_disk' => 'private',
+            'stored_path' => $storedPath,
+            'original_name' => 'bab1.pdf',
+            'mime_type' => 'application/pdf',
+            'file_size' => strlen($pdfBytes),
+            'access_level' => AccessLevel::Public,
+        ]);
+
+        app(DocumentRenderingService::class)->processDocumentFile($file);
+        $file->refresh();
+
+        $this->assertSame(1, $file->page_count);
+        Storage::disk('private')->assertExists($file->pageWebpPath(1));
+
+        // Unsigned request must be rejected with 403
+        $this->get(route('documents.page', ['documentFile' => $file->uuid, 'page' => 1]))
+            ->assertForbidden();
+
+        // Signed URL returns watermarked image/webp with no-store header
+        $signedUrl = URL::temporarySignedRoute('documents.page', now()->addSeconds(60), [
+            'documentFile' => $file->uuid,
+            'page' => 1,
+        ]);
+
+        $response = $this->actingAs($student)->get($signedUrl);
+        $response->assertOk();
+        $response->assertHeader('Content-Type', 'image/webp');
+        $this->assertStringContainsString('no-store', (string) $response->headers->get('Cache-Control'));
+
+        // Google Scholar meta tags & OAI-PMH check
+        $this->get(route('works.show', $submission->uuid))
+            ->assertOk()
+            ->assertSee('citation_title', false)
+            ->assertSee('citation_pdf_url', false);
+
+        $oaiIdentify = $this->get('/oai-pmh?verb=Identify');
+        $oaiIdentify->assertOk();
+        $this->assertStringContainsString('application/xml', (string) $oaiIdentify->headers->get('Content-Type'));
+        $oaiIdentify->assertSee('Repository Kampus', false);
+
+        $oaiList = $this->get('/oai-pmh?verb=ListRecords&metadataPrefix=oai_dc');
+        $oaiList->assertOk();
+        $oaiList->assertSee('Deteksi Anomali Jaringan Kampus', false);
+    }
+}

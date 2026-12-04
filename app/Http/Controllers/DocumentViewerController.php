@@ -1,0 +1,108 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Enums\AccessLevel;
+use App\Models\DocumentFile;
+use App\Services\DocumentRenderingService;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Http\Response;
+use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\URL;
+use Illuminate\View\View;
+
+class DocumentViewerController extends Controller
+{
+    public function show(Request $request, DocumentFile $documentFile): View
+    {
+        $documentFile->load('submission.author');
+
+        Gate::authorize('viewContent', $documentFile);
+
+        if ($documentFile->access_level === AccessLevel::StaffOnly && $request->user()) {
+            activity()
+                ->causedBy($request->user())
+                ->performedOn($documentFile)
+                ->withProperties([
+                    'submission_uuid' => $documentFile->submission->uuid,
+                    'section' => $documentFile->section_type->value,
+                    'ip' => $request->ip(),
+                ])
+                ->log('Mengakses dokumen berstatus khusus petugas');
+        }
+
+        $ttl = (int) config('repository.signed_url_ttl_seconds', 60);
+        $initialPageUrl = URL::temporarySignedRoute(
+            'documents.page',
+            now()->addSeconds($ttl),
+            [
+                'documentFile' => $documentFile->uuid,
+                'page' => 1,
+            ]
+        );
+
+        return view('viewer.show', [
+            'documentFile' => $documentFile,
+            'submission' => $documentFile->submission,
+            'initialPageUrl' => $initialPageUrl,
+            'signEndpoint' => route('documents.sign-page', ['documentFile' => $documentFile->uuid]),
+            'totalPages' => max(1, (int) $documentFile->page_count),
+        ]);
+    }
+
+    public function signPage(Request $request, DocumentFile $documentFile): JsonResponse
+    {
+        $documentFile->load('submission');
+        Gate::authorize('viewContent', $documentFile);
+
+        $page = max(1, (int) $request->integer('page', 1));
+        if ($documentFile->page_count > 0 && $page > $documentFile->page_count) {
+            abort(404);
+        }
+
+        $ttl = (int) config('repository.signed_url_ttl_seconds', 60);
+        $signedUrl = URL::temporarySignedRoute(
+            'documents.page',
+            now()->addSeconds($ttl),
+            [
+                'documentFile' => $documentFile->uuid,
+                'page' => $page,
+            ]
+        );
+
+        return response()->json([
+            'url' => $signedUrl,
+            'page' => $page,
+            'total_pages' => max(1, (int) $documentFile->page_count),
+        ]);
+    }
+
+    public function streamPage(
+        Request $request,
+        DocumentFile $documentFile,
+        int $page,
+        DocumentRenderingService $renderingService
+    ): Response {
+        $documentFile->load('submission');
+        Gate::authorize('viewContent', $documentFile);
+
+        if ($page < 1 || ($documentFile->page_count > 0 && $page > $documentFile->page_count)) {
+            abort(404);
+        }
+
+        $webpBytes = $renderingService->renderWatermarkedPage(
+            $documentFile,
+            $page,
+            $request->user(),
+            (string) $request->ip()
+        );
+
+        return response($webpBytes, 200, [
+            'Content-Type' => 'image/webp',
+            'Cache-Control' => 'no-store, no-cache, must-revalidate, private, max-age=0',
+            'Pragma' => 'no-cache',
+            'X-Content-Type-Options' => 'nosniff',
+        ]);
+    }
+}
