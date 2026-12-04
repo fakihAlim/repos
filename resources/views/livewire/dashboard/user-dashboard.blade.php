@@ -101,6 +101,12 @@
                                     @endif
                                 @endcan
 
+                                @if ($item->status === \App\Enums\SubmissionStatus::Draft)
+                                    <button type="button" wire:click="deleteDraft('{{ $item->uuid }}')" wire:confirm="Hapus draft karya ilmiah ini?" class="text-red-700 hover:underline font-semibold text-xs cursor-pointer">
+                                        Hapus
+                                    </button>
+                                @endif
+
                                 @if ($item->certificate)
                                     @can('download', $item->certificate)
                                         <a href="{{ route('certificates.download', $item->certificate->uuid) }}" class="px-2.5 py-1 rounded bg-blue-700 hover:bg-blue-800 text-white text-xs font-semibold">

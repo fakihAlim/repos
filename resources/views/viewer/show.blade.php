@@ -17,7 +17,7 @@
 @endpush
 
 @section('content')
-<div class="mb-3 flex flex-wrap items-center justify-between gap-3 bg-white border border-slate-300 rounded-md px-4 py-3">
+<div class="sticky top-14 z-20 mb-3 flex flex-wrap items-center justify-between gap-3 bg-white border border-slate-300 rounded-md px-4 py-2.5 shadow-xs">
     <div class="min-w-0">
         <a href="{{ route('works.show', $submission->uuid) }}" class="text-xs font-semibold text-blue-800 hover:underline">
             Kembali ke Detail Karya
@@ -27,12 +27,31 @@
         </h1>
     </div>
 
-    <div class="text-xs font-semibold text-slate-700 shrink-0">
-        Total <span id="page-total">{{ $totalPages }}</span> halaman
+    <div class="flex flex-wrap items-center gap-2 text-xs shrink-0">
+        <span class="font-semibold text-slate-800 px-2 py-1 rounded bg-slate-100 border border-slate-300">
+            Halaman <span id="page-current">1</span> / <span id="page-total">{{ $totalPages }}</span>
+        </span>
+
+        <div class="flex items-center gap-1">
+            <input id="page-jump-input" type="number" min="1" max="{{ $totalPages }}" value="1" aria-label="Lompat ke halaman" class="!w-16 !py-1 !px-2 !text-xs text-center">
+            <button type="button" id="btn-jump" class="px-2.5 py-1 rounded border border-slate-300 bg-white hover:border-blue-600 font-semibold text-slate-900 cursor-pointer">
+                Buka
+            </button>
+        </div>
+
+        <div class="flex items-center gap-1">
+            <button type="button" id="btn-zoom-out" class="px-2.5 py-1 rounded border border-slate-300 bg-white hover:border-blue-600 font-bold text-slate-900 cursor-pointer">
+                -
+            </button>
+            <span id="zoom-label" class="px-1.5 font-semibold text-slate-800">100%</span>
+            <button type="button" id="btn-zoom-in" class="px-2.5 py-1 rounded border border-slate-300 bg-white hover:border-blue-600 font-bold text-slate-900 cursor-pointer">
+                +
+            </button>
+        </div>
     </div>
 </div>
 
-<div id="viewer-container" class="secure-viewer-surface bg-slate-200 border border-slate-300 rounded-md p-3 sm:p-5 space-y-4">
+<div id="viewer-container" class="secure-viewer-surface bg-slate-200 border border-slate-300 rounded-md p-3 sm:p-5">
     <div id="pages-stack" class="flex flex-col items-center gap-4"></div>
 </div>
 @endsection
@@ -42,13 +61,20 @@
 (function () {
     const surface = document.getElementById('viewer-container');
     const pagesStack = document.getElementById('pages-stack');
+    const currentEl = document.getElementById('page-current');
     const totalEl = document.getElementById('page-total');
+    const jumpInput = document.getElementById('page-jump-input');
+    const btnJump = document.getElementById('btn-jump');
+    const btnZoomOut = document.getElementById('btn-zoom-out');
+    const btnZoomIn = document.getElementById('btn-zoom-in');
+    const zoomLabel = document.getElementById('zoom-label');
 
     const signEndpoint = @json($signEndpoint);
     const csrfToken = document.querySelector('meta[name="csrf-token"]').getAttribute('content');
     let totalPages = {{ (int) $totalPages }};
     const preSignedUrls = @json($signedPageUrls);
 
+    let zoomPercent = 100;
     const loadedPages = new Set();
     const queuedPages = [];
     const queuedSet = new Set();
@@ -68,6 +94,46 @@
         const key = (e.key || '').toLowerCase();
         if ((e.ctrlKey || e.metaKey) && ['p', 's', 'u', 'c'].includes(key)) {
             e.preventDefault();
+        }
+    });
+
+    function applyZoom() {
+        zoomLabel.textContent = zoomPercent + '%';
+        const targetWidth = Math.round(896 * (zoomPercent / 100));
+        Array.from(pagesStack.children).forEach(function (wrapper) {
+            wrapper.style.maxWidth = targetWidth + 'px';
+        });
+    }
+
+    btnZoomOut.addEventListener('click', function () {
+        if (zoomPercent > 70) {
+            zoomPercent -= 15;
+            applyZoom();
+        }
+    });
+
+    btnZoomIn.addEventListener('click', function () {
+        if (zoomPercent < 145) {
+            zoomPercent += 15;
+            applyZoom();
+        }
+    });
+
+    function jumpToPage() {
+        const target = Math.max(1, Math.min(totalPages, parseInt(jumpInput.value || '1', 10)));
+        jumpInput.value = target;
+        const wrapper = pagesStack.querySelector('[data-page="' + target + '"]');
+        if (wrapper) {
+            wrapper.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            enqueuePage(target);
+        }
+    }
+
+    btnJump.addEventListener('click', jumpToPage);
+    jumpInput.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter') {
+            e.preventDefault();
+            jumpToPage();
         }
     });
 
@@ -167,14 +233,14 @@
         pumpQueue();
     }
 
-    const observer = new IntersectionObserver(function (entries) {
+    const loadObserver = new IntersectionObserver(function (entries) {
         entries.forEach(function (entry) {
             if (!entry.isIntersecting) {
                 return;
             }
             const page = parseInt(entry.target.dataset.page, 10);
             enqueuePage(page);
-            observer.unobserve(entry.target);
+            loadObserver.unobserve(entry.target);
         });
     }, {
         root: null,
@@ -182,29 +248,46 @@
         threshold: 0.01
     });
 
+    const activePageObserver = new IntersectionObserver(function (entries) {
+        entries.forEach(function (entry) {
+            if (entry.isIntersecting) {
+                const page = entry.target.dataset.page;
+                currentEl.textContent = page;
+                jumpInput.value = page;
+            }
+        });
+    }, {
+        root: null,
+        rootMargin: '-40% 0px -40% 0px',
+        threshold: 0
+    });
+
     function createPageSlot(page) {
         const wrapper = document.createElement('div');
         wrapper.dataset.page = String(page);
-        wrapper.className = 'w-full max-w-4xl bg-white border border-slate-300 shadow-sm flex flex-col items-center justify-center min-h-[240px]';
+        wrapper.className = 'w-full bg-white border border-slate-300 shadow-sm flex flex-col items-center justify-center min-h-[240px]';
+        wrapper.style.maxWidth = Math.round(896 * (zoomPercent / 100)) + 'px';
 
         const statusEl = document.createElement('div');
         statusEl.className = 'page-status text-xs font-medium text-slate-600 py-4';
         statusEl.textContent = 'Menyiapkan halaman ' + page + '...';
 
         const canvas = document.createElement('canvas');
-        canvas.className = 'max-w-full block';
+        canvas.className = 'w-full h-auto block';
         canvas.addEventListener('contextmenu', blockEvent);
 
         wrapper.appendChild(statusEl);
         wrapper.appendChild(canvas);
         pagesStack.appendChild(wrapper);
-        observer.observe(wrapper);
+        loadObserver.observe(wrapper);
+        activePageObserver.observe(wrapper);
     }
 
     function syncPageSlots(newTotal) {
         const existingCount = pagesStack.children.length;
         totalPages = newTotal;
         totalEl.textContent = totalPages;
+        jumpInput.max = totalPages;
         for (let p = existingCount + 1; p <= totalPages; p++) {
             createPageSlot(p);
         }

@@ -114,8 +114,8 @@ class PortalSettings extends Component
             if ($bannerPath && Storage::disk('public')->exists($bannerPath)) {
                 Storage::disk('public')->delete($bannerPath);
             }
-            $ext = strtolower((string) $this->bannerImage->getClientOriginalExtension()) ?: 'png';
-            $bannerPath = $this->bannerImage->storeAs('banners', Str::uuid().'.'.$ext, 'public');
+
+            $bannerPath = $this->reencodeAndStoreBanner($this->bannerImage->getRealPath());
             $this->bannerImage = null;
         }
 
@@ -180,9 +180,15 @@ class PortalSettings extends Component
     {
         abort_unless(Auth::user()->isStaffOrAdmin(), 403);
 
+        $safeUrlRule = function (string $attribute, mixed $value, \Closure $fail): void {
+            if (! $this->isSafeNavUrl((string) $value)) {
+                $fail('URL hanya boleh berupa path internal (diawali /) atau alamat http/https yang sah.');
+            }
+        };
+
         $this->validate([
             'topMenus.*.label' => ['required', 'string', 'max:60'],
-            'topMenus.*.url' => ['required', 'string', 'max:255'],
+            'topMenus.*.url' => ['required', 'string', 'max:255', $safeUrlRule],
             'faqItems.*.question' => ['required', 'string', 'max:255'],
             'faqItems.*.answer' => ['required', 'string', 'max:1000'],
         ]);
@@ -223,6 +229,12 @@ class PortalSettings extends Component
     {
         abort_unless(Auth::user()->isStaffOrAdmin(), 403);
 
+        $safeUrlRule = function (string $attribute, mixed $value, \Closure $fail): void {
+            if (! $this->isSafeNavUrl((string) $value)) {
+                $fail('URL tautan hanya boleh berupa path internal (diawali /) atau alamat http/https yang sah.');
+            }
+        };
+
         $this->validate([
             'footer_unit_name' => ['required', 'string', 'max:200'],
             'footer_address' => ['nullable', 'string', 'max:500'],
@@ -231,7 +243,7 @@ class PortalSettings extends Component
             'footer_npp' => ['nullable', 'string', 'max:80'],
             'footer_copyright' => ['nullable', 'string', 'max:255'],
             'footerLinks.*.label' => ['required', 'string', 'max:100'],
-            'footerLinks.*.url' => ['required', 'string', 'max:255'],
+            'footerLinks.*.url' => ['required', 'string', 'max:255', $safeUrlRule],
         ]);
 
         $cleanLinks = array_values(array_map(fn (array $l) => [
@@ -320,6 +332,51 @@ class PortalSettings extends Component
         Faculty::query()->findOrFail($id)->delete();
         Faculty::clearCache();
         session()->flash('status_message', 'Fakultas dihapus.');
+    }
+
+    private function isSafeNavUrl(string $url): bool
+    {
+        $url = trim($url);
+        if ($url === '') {
+            return false;
+        }
+
+        if (str_starts_with($url, '/') && ! str_starts_with($url, '//')) {
+            return true;
+        }
+
+        $scheme = strtolower((string) parse_url($url, PHP_URL_SCHEME));
+
+        return in_array($scheme, ['http', 'https'], true) && filter_var($url, FILTER_VALIDATE_URL) !== false;
+    }
+
+    private function reencodeAndStoreBanner(?string $realPath): string
+    {
+        $bytes = $realPath && is_readable($realPath) ? file_get_contents($realPath) : false;
+        $img = $bytes !== false ? @imagecreatefromstring($bytes) : false;
+
+        if (! $img) {
+            throw \Illuminate\Validation\ValidationException::withMessages([
+                'bannerImage' => 'Gambar banner tidak valid atau gagal diproses.',
+            ]);
+        }
+
+        try {
+            imagepalettetotruecolor($img);
+            imagealphablending($img, true);
+            imagesavealpha($img, true);
+
+            ob_start();
+            imagewebp($img, null, 85);
+            $webpBytes = (string) ob_get_clean();
+
+            $path = 'banners/'.Str::uuid().'.webp';
+            Storage::disk('public')->put($path, $webpBytes);
+
+            return $path;
+        } finally {
+            imagedestroy($img);
+        }
     }
 
     private function getOrCreateSetting(): PortalSetting

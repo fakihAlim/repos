@@ -122,9 +122,14 @@
                 </select>
                 @error('fileVariant') <p class="mt-1 text-xs font-medium text-red-700">{{ $message }}</p> @enderror
             </div>
-            <div>
+            <div x-data="{ uploading: false, progress: 0 }" x-on:livewire-upload-start="uploading = true" x-on:livewire-upload-finish="uploading = false; progress = 0" x-on:livewire-upload-error="uploading = false" x-on:livewire-upload-progress="progress = $event.detail.progress">
                 <label for="uploadedFile">Unggah File PDF</label>
                 <input id="uploadedFile" type="file" accept="application/pdf" wire:model="uploadedFile" class="text-xs">
+                <div x-show="uploading" x-cloak class="mt-1.5">
+                    <div class="w-full bg-slate-200 rounded h-1.5 overflow-hidden">
+                        <div class="bg-blue-700 h-1.5 transition-all" :style="'width: ' + progress + '%'"></div>
+                    </div>
+                </div>
                 @if ($existingFile)
                     <div class="text-xs text-slate-700 mt-1">{{ $existingFile->original_name }} ({{ $existingFile->formattedSize() }})</div>
                 @endif

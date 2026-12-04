@@ -10,6 +10,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Spatie\Activitylog\LogOptions;
 use Spatie\Activitylog\Traits\LogsActivity;
@@ -110,18 +111,27 @@ class Submission extends Model
         }
 
         $like = '%'.str_replace(['%', '_'], ['\\%', '\\_'], $term).'%';
+        $isPgsql = DB::connection($this->getConnectionName())->getDriverName() === 'pgsql';
 
-        return $query->where(function (Builder $q) use ($like): void {
-            $q->where('title', 'like', $like)
-                ->orWhere('keywords', 'like', $like)
-                ->orWhere('abstract_id', 'like', $like)
-                ->orWhere('abstract_en', 'like', $like)
-                ->orWhere('journal_name', 'like', $like)
-                ->orWhereHas('author', function (Builder $authorQuery) use ($like): void {
-                    $authorQuery->where('name', 'like', $like)
-                        ->orWhere('nim_nidn', 'like', $like)
-                        ->orWhere('prodi', 'like', $like);
-                });
+        return $query->where(function (Builder $q) use ($term, $like, $isPgsql): void {
+            if ($isPgsql) {
+                $q->whereRaw(
+                    "to_tsvector('simple', coalesce(title, '') || ' ' || coalesce(keywords, '') || ' ' || coalesce(abstract_id, '') || ' ' || coalesce(abstract_en, '')) @@ plainto_tsquery('simple', ?)",
+                    [$term]
+                );
+            } else {
+                $q->where('title', 'like', $like)
+                    ->orWhere('keywords', 'like', $like)
+                    ->orWhere('abstract_id', 'like', $like)
+                    ->orWhere('abstract_en', 'like', $like)
+                    ->orWhere('journal_name', 'like', $like);
+            }
+
+            $q->orWhereHas('author', function (Builder $authorQuery) use ($like): void {
+                $authorQuery->where('name', 'like', $like)
+                    ->orWhere('nim_nidn', 'like', $like)
+                    ->orWhere('prodi', 'like', $like);
+            });
         });
     }
 

@@ -5,6 +5,7 @@ namespace App\Livewire\Dashboard;
 use App\Enums\SubmissionStatus;
 use App\Models\Submission;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Storage;
 use Livewire\Attributes\Layout;
 use Livewire\Attributes\Title;
 use Livewire\Component;
@@ -21,6 +22,31 @@ class UserDashboard extends Component
     public function updatedStatusFilter(): void
     {
         $this->resetPage();
+    }
+
+    public function deleteDraft(string $uuid): void
+    {
+        $user = Auth::user();
+        $submission = Submission::query()->with('files')->where('uuid', $uuid)->firstOrFail();
+
+        abort_unless(
+            $submission->status === SubmissionStatus::Draft
+            && ($submission->author_id === $user->id || $user->isStaffOrAdmin()),
+            403
+        );
+
+        foreach ($submission->files as $file) {
+            $disk = Storage::disk($file->storage_disk);
+            if ($disk->exists($file->stored_path)) {
+                $disk->delete($file->stored_path);
+            }
+            if ($disk->exists($file->pagesDirectory())) {
+                $disk->deleteDirectory($file->pagesDirectory());
+            }
+        }
+
+        $submission->delete();
+        session()->flash('status_message', 'Draft karya ilmiah berhasil dihapus.');
     }
 
     public function render()

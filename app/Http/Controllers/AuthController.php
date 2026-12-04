@@ -31,6 +31,13 @@ class AuthController extends Controller
         );
 
         if (! $user) {
+            activity('auth')
+                ->withProperties([
+                    'identifier' => $credentials['identifier'],
+                    'ip' => $request->ip(),
+                ])
+                ->log('Percobaan login gagal');
+
             return back()
                 ->withInput($request->only('identifier'))
                 ->withErrors(['identifier' => 'Kredensial tidak valid atau akun tidak aktif.']);
@@ -39,11 +46,23 @@ class AuthController extends Controller
         Auth::login($user, $request->boolean('remember'));
         $request->session()->regenerate();
 
+        activity('auth')
+            ->causedBy($user)
+            ->withProperties(['ip' => $request->ip()])
+            ->log('Pengguna berhasil login');
+
         return redirect()->intended(route('dashboard'));
     }
 
     public function logout(Request $request): RedirectResponse
     {
+        if ($user = $request->user()) {
+            activity('auth')
+                ->causedBy($user)
+                ->withProperties(['ip' => $request->ip()])
+                ->log('Pengguna logout');
+        }
+
         Auth::logout();
         $request->session()->invalidate();
         $request->session()->regenerateToken();

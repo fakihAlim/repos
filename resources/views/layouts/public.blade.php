@@ -29,7 +29,8 @@
                 <nav class="hidden md:flex items-center gap-1 text-sm">
                     @foreach ($topMenus as $menu)
                         @if (! empty($menu['label']) && ! empty($menu['url']))
-                            <a href="{{ $menu['url'] }}" class="px-3 py-1.5 rounded font-medium text-blue-100 hover:bg-blue-900 hover:text-white">
+                            @php($isExternal = str_starts_with($menu['url'], 'http'))
+                            <a href="{{ $menu['url'] }}" @if($isExternal) target="_blank" rel="noopener noreferrer" @endif class="px-3 py-1.5 rounded font-medium text-blue-100 hover:bg-blue-900 hover:text-white">
                                 {{ $menu['label'] }}
                             </a>
                         @endif
@@ -63,7 +64,8 @@
             <div id="public-mobile-menu" class="hidden md:hidden pb-3 pt-1 border-t border-blue-900 space-y-1 text-sm">
                 @foreach ($topMenus as $menu)
                     @if (! empty($menu['label']) && ! empty($menu['url']))
-                        <a href="{{ $menu['url'] }}" class="block px-3 py-2 rounded font-medium text-blue-100 hover:bg-blue-900 hover:text-white">
+                        @php($isExternal = str_starts_with($menu['url'], 'http'))
+                        <a href="{{ $menu['url'] }}" @if($isExternal) target="_blank" rel="noopener noreferrer" @endif class="block px-3 py-2 rounded font-medium text-blue-100 hover:bg-blue-900 hover:text-white">
                             {{ $menu['label'] }}
                         </a>
                     @endif
@@ -114,8 +116,9 @@
                 <ul class="space-y-1.5">
                     @foreach ($footerLinks as $link)
                         @if (! empty($link['label']) && ! empty($link['url']))
+                            @php($isExternal = str_starts_with($link['url'], 'http'))
                             <li>
-                                <a href="{{ $link['url'] }}" class="text-blue-200 hover:text-white hover:underline">
+                                <a href="{{ $link['url'] }}" @if($isExternal) target="_blank" rel="noopener noreferrer" @endif class="text-blue-200 hover:text-white hover:underline">
                                     {{ $link['label'] }}
                                 </a>
                             </li>

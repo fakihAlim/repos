@@ -80,16 +80,27 @@ class SecureViewerAndMetadataTest extends TestCase
         $this->get(route('documents.page', ['documentFile' => $file->uuid, 'page' => 1]))
             ->assertForbidden();
 
-        // Signed URL returns watermarked image/webp with no-store header
-        $signedUrl = URL::temporarySignedRoute('documents.page', now()->addSeconds(60), [
-            'documentFile' => $file->uuid,
-            'page' => 1,
-        ]);
+        // Request signed URL via viewer sign-page in the student's active session
+        $signRes = $this->actingAs($student)
+            ->postJson(route('documents.sign-page', $file->uuid), ['page' => 1]);
+        $signRes->assertOk();
+        $signedUrl = $signRes->json('url');
+        $sessionCookie = $signRes->getCookie(config('session.cookie'), false);
+        $this->assertNotNull($sessionCookie);
 
-        $response = $this->actingAs($student)->get($signedUrl);
+        // Same session (sending the exact session cookie like a browser) succeeds and returns watermarked WebP
+        $response = $this->actingAs($student)
+            ->withUnencryptedCookie($sessionCookie->getName(), (string) $sessionCookie->getValue())
+            ->get($signedUrl);
         $response->assertOk();
         $response->assertHeader('Content-Type', 'image/webp');
         $this->assertStringContainsString('no-store', (string) $response->headers->get('Cache-Control'));
+
+        // Replaying the same signed URL from a different session (without that cookie) must be rejected with 403
+        $this->withUnencryptedCookie($sessionCookie->getName(), 'different-session')
+            ->actingAs($student)
+            ->get($signedUrl)
+            ->assertForbidden();
 
         // Google Scholar meta tags & OAI-PMH check
         $this->get(route('works.show', $submission->uuid))

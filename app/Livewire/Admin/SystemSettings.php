@@ -60,7 +60,39 @@ class SystemSettings extends Component
         $this->validate([
             'campus_name' => ['required', 'string', 'max:160'],
             'mode' => ['required', 'in:mock,live'],
-            'base_url' => ['required', 'url', 'max:255'],
+            'base_url' => [
+                'required',
+                'url',
+                'max:255',
+                function (string $attribute, mixed $value, \Closure $fail): void {
+                    $url = trim((string) $value);
+                    $scheme = strtolower((string) parse_url($url, PHP_URL_SCHEME));
+                    $host = strtolower((string) parse_url($url, PHP_URL_HOST));
+
+                    if (app()->isProduction() && $scheme !== 'https') {
+                        $fail('Di lingkungan production, Base URL API wajib menggunakan HTTPS.');
+
+                        return;
+                    }
+
+                    if (! in_array($scheme, ['http', 'https'], true) || $host === '') {
+                        $fail('Base URL API tidak valid.');
+
+                        return;
+                    }
+
+                    if (in_array($host, ['localhost', '127.0.0.1', '::1', '0.0.0.0'], true) || str_ends_with($host, '.local')) {
+                        $fail('Base URL API tidak boleh mengarah ke host internal/loopback.');
+
+                        return;
+                    }
+
+                    if (filter_var($host, FILTER_VALIDATE_IP) !== false
+                        && filter_var($host, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) === false) {
+                        $fail('Base URL API tidak boleh mengarah ke alamat IP privat atau reserved.');
+                    }
+                },
+            ],
             'bearer_token' => ['nullable', 'string', 'max:500'],
             'timeout_seconds' => ['required', 'integer', 'min:1', 'max:30'],
             'ip_whitelist' => ['nullable', 'string', 'max:1000'],

@@ -31,7 +31,7 @@
             </button>
         </div>
 
-        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
             <div>
                 <select name="type" aria-label="Jenis Koleksi" class="!text-xs !py-1.5">
                     <option value="">Semua Jenis Koleksi</option>
@@ -55,6 +55,14 @@
                     @endforeach
                 </select>
             </div>
+            <div>
+                <select name="sort" aria-label="Urutkan" class="!text-xs !py-1.5">
+                    <option value="latest" @selected(($selectedSort ?? 'latest') === 'latest')>Urutkan: Terbaru</option>
+                    <option value="year_desc" @selected(($selectedSort ?? '') === 'year_desc')>Tahun Terbaru</option>
+                    <option value="year_asc" @selected(($selectedSort ?? '') === 'year_asc')>Tahun Terlama</option>
+                    <option value="title_asc" @selected(($selectedSort ?? '') === 'title_asc')>Judul A–Z</option>
+                </select>
+            </div>
         </div>
     </form>
 </section>
@@ -68,7 +76,7 @@
             </h2>
             <div class="flex items-center gap-3 text-xs">
                 <span class="font-semibold text-slate-700">Halaman {{ $submissions->currentPage() }}</span>
-                @if ($search !== '' || $selectedType !== '' || $selectedYear !== null || $selectedProdi !== '')
+                @if ($search !== '' || $selectedType !== '' || $selectedYear !== null || $selectedProdi !== '' || ($selectedSort ?? 'latest') !== 'latest')
                     <a href="{{ route('home') }}" class="font-semibold text-blue-800 hover:underline">Reset Filter</a>
                 @endif
             </div>

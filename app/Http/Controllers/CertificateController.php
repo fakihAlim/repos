@@ -33,6 +33,12 @@ class CertificateController extends Controller
 
         $safeFileName = 'Surat-Keterangan-'.preg_replace('/[^A-Za-z0-9\-]/', '-', $certificate->certificate_number).'.pdf';
 
+        activity('certificate')
+            ->causedBy(request()->user())
+            ->performedOn($certificate)
+            ->withProperties(['certificate_number' => $certificate->certificate_number, 'ip' => request()->ip()])
+            ->log('Mengunduh PDF Surat Keterangan');
+
         return $disk->download($certificate->file_path, $safeFileName, [
             'Content-Type' => 'application/pdf',
             'X-Content-Type-Options' => 'nosniff',

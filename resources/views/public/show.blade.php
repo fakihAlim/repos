@@ -103,6 +103,29 @@
                 <p class="text-sm text-slate-800 leading-relaxed whitespace-pre-line">{{ $submission->abstract_en }}</p>
             </div>
         @endif
+
+        @php
+            $apaAuthors = implode(', ', $submission->authorNamesForCitation());
+            $apaText = "{$apaAuthors} ({$submission->year}). {$submission->title}. ".($submission->journal_name ? "{$submission->journal_name}. " : config('repository.campus_name').'. ').route('works.show', $submission->uuid);
+            $bibtexKey = \Illuminate\Support\Str::slug($submission->author?->name ?? 'author', '').$submission->year;
+            $bibtexText = "@misc{{$bibtexKey},\n  author = {{$apaAuthors}},\n  title = {{$submission->title}},\n  year = {{$submission->year}},\n  url = {".route('works.show', $submission->uuid)."}\n}";
+        @endphp
+
+        <div class="pt-3 border-t border-slate-200 space-y-2">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+                <h2 class="text-sm font-bold text-blue-950">Sitasi Karya</h2>
+                <div class="flex items-center gap-2">
+                    <button type="button" data-copy-target="cite-apa" class="copy-cite-btn px-2.5 py-1 rounded border border-slate-300 bg-white hover:border-blue-600 text-xs font-semibold text-slate-900 cursor-pointer">
+                        Salin APA
+                    </button>
+                    <button type="button" data-copy-target="cite-bibtex" class="copy-cite-btn px-2.5 py-1 rounded border border-slate-300 bg-white hover:border-blue-600 text-xs font-semibold text-slate-900 cursor-pointer">
+                        Salin BibTeX
+                    </button>
+                </div>
+            </div>
+            <p id="cite-apa" class="text-xs text-slate-700 bg-slate-50 border border-slate-200 rounded p-2.5 leading-relaxed">{{ $apaText }}</p>
+            <pre id="cite-bibtex" class="hidden">{{ $bibtexText }}</pre>
+        </div>
     </section>
 
     <aside class="bg-white border border-slate-300 rounded-md overflow-hidden h-fit">
@@ -166,3 +189,21 @@
     </section>
 @endif
 @endsection
+
+@push('scripts')
+<script>
+(function () {
+    document.querySelectorAll('.copy-cite-btn').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+            const target = document.getElementById(btn.dataset.copyTarget);
+            if (!target || !navigator.clipboard) return;
+            navigator.clipboard.writeText(target.textContent.trim()).then(function () {
+                const orig = btn.textContent;
+                btn.textContent = 'Tersalin';
+                setTimeout(function () { btn.textContent = orig; }, 1500);
+            });
+        });
+    });
+})();
+</script>
+@endpush

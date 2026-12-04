@@ -8,6 +8,8 @@ return [
 
     'storage_disk' => env('REPOSITORY_PRIVATE_DISK', 'private'),
     'max_pdf_size_kb' => (int) env('REPOSITORY_MAX_PDF_KB', 20480),
+    'max_pdf_pages' => (int) env('REPOSITORY_MAX_PDF_PAGES', 300),
+    'admin_ip_whitelist' => env('ADMIN_IP_WHITELIST', ''),
 
     'pdftoppm_bin' => env('PDFTOPPM_BIN', 'pdftoppm'),
     'pdfinfo_bin' => env('PDFINFO_BIN', 'pdfinfo'),

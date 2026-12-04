@@ -25,12 +25,14 @@ class PublicRepositoryController extends Controller
         $year = $request->integer('year') ?: null;
         $fakultas = trim((string) $request->query('fakultas', ''));
         $prodi = trim((string) $request->query('prodi', ''));
+        $sort = (string) $request->query('sort', 'latest');
 
         $isDefaultHome = $search === ''
             && $type === ''
             && $year === null
             && $fakultas === ''
             && $prodi === ''
+            && $sort === 'latest'
             && (int) $request->query('page', 1) === 1;
 
         if ($isDefaultHome) {
@@ -63,7 +65,14 @@ class PublicRepositoryController extends Controller
                 $query->whereHas('author', fn ($q) => $q->where('prodi', $prodi));
             }
 
-            $submissions = $query->latest('published_at')->paginate(5)->withQueryString();
+            match ($sort) {
+                'year_desc' => $query->orderByDesc('year')->latest('published_at'),
+                'year_asc' => $query->orderBy('year')->latest('published_at'),
+                'title_asc' => $query->orderBy('title'),
+                default => $query->latest('published_at'),
+            };
+
+            $submissions = $query->paginate(5)->withQueryString();
         }
 
         $facets = Cache::remember('repository:public:facets', 300, function () {
@@ -134,6 +143,7 @@ class PublicRepositoryController extends Controller
             'selectedYear' => $year,
             'selectedFakultas' => $fakultas,
             'selectedProdi' => $prodi,
+            'selectedSort' => $sort,
         ]);
     }
 

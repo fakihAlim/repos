@@ -28,9 +28,12 @@ class AppServiceProvider extends ServiceProvider
         Gate::policy(Certificate::class, CertificatePolicy::class);
 
         RateLimiter::for('login', function (Request $request) {
-            $identifier = strtolower((string) $request->input('identifier', 'guest'));
+            $identifier = strtolower(trim((string) $request->input('identifier', 'guest')));
 
-            return Limit::perMinute(10)->by($identifier.'|'.$request->ip());
+            return [
+                Limit::perMinute(10)->by('ip:'.$request->ip()),
+                Limit::perMinute(5)->by('id:'.$identifier),
+            ];
         });
 
         RateLimiter::for('search', function (Request $request) {

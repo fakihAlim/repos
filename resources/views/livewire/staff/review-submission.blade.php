@@ -89,7 +89,7 @@
         </div>
 
         <div class="px-5 py-4 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-between gap-3">
-            <button type="button" wire:click="rejectSubmission" class="px-4 py-2 rounded border border-red-300 bg-white hover:bg-red-50 text-red-700 text-sm font-medium cursor-pointer">
+            <button type="button" wire:click="rejectSubmission" wire:confirm="Yakin ingin menolak pengajuan ini?" class="px-4 py-2 rounded border border-red-300 bg-white hover:bg-red-50 text-red-700 text-sm font-medium cursor-pointer">
                 Tolak Pengajuan
             </button>
 
@@ -97,7 +97,7 @@
                 <button type="button" wire:click="requestRevision" class="px-4 py-2 rounded border border-amber-400 bg-amber-50 hover:bg-amber-100 text-amber-900 text-sm font-medium cursor-pointer">
                     Kembalikan untuk Revisi
                 </button>
-                <button type="button" wire:click="approveAndPublish" class="px-5 py-2 rounded bg-blue-700 hover:bg-blue-800 text-white text-sm font-medium cursor-pointer">
+                <button type="button" wire:click="approveAndPublish" wire:confirm="Setujui dan publikasikan karya ilmiah ini?" class="px-5 py-2 rounded bg-blue-700 hover:bg-blue-800 text-white text-sm font-medium cursor-pointer">
                     Setujui & Publikasikan
                 </button>
             </div>

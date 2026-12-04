@@ -38,6 +38,11 @@ class DocumentRenderingService
             $this->optimizePdfIfConfigured($localPdf, $documentFile);
 
             $pageCount = $this->detectPageCount($localPdf);
+            $maxPages = max(1, (int) config('repository.max_pdf_pages', 300));
+            if ($pageCount > $maxPages) {
+                throw new RuntimeException("PDF exceeds maximum allowed page limit ({$maxPages}).");
+            }
+
             $documentFile->update(['page_count' => $pageCount]);
 
             $this->clearExistingPages($documentFile);

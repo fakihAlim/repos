@@ -147,11 +147,16 @@
                             @enderror
                         </div>
 
-                        <div class="w-full md:w-72 shrink-0">
+                        <div class="w-full md:w-72 shrink-0" x-data="{ uploading: false, progress: 0 }" x-on:livewire-upload-start="uploading = true" x-on:livewire-upload-finish="uploading = false; progress = 0" x-on:livewire-upload-error="uploading = false" x-on:livewire-upload-progress="progress = $event.detail.progress">
                             @if ($locked)
                                 <span class="text-xs font-semibold text-emerald-700">Bab telah disetujui</span>
                             @else
                                 <input type="file" accept="application/pdf" wire:model="uploads.{{ $section->value }}" class="text-xs">
+                                <div x-show="uploading" x-cloak class="mt-1.5">
+                                    <div class="w-full bg-slate-200 rounded h-1.5 overflow-hidden">
+                                        <div class="bg-blue-700 h-1.5 transition-all" :style="'width: ' + progress + '%'"></div>
+                                    </div>
+                                </div>
                             @endif
                         </div>
                     </div>

@@ -36,6 +36,7 @@ class DocumentViewerController extends Controller
         $totalPages = max(1, (int) $documentFile->page_count);
         $preloadCount = min(15, $totalPages);
         $signedPageUrls = [];
+        $sid = $this->sessionBindingToken($request);
 
         for ($p = 1; $p <= $preloadCount; $p++) {
             $signedPageUrls[$p] = URL::temporarySignedRoute(
@@ -44,6 +45,7 @@ class DocumentViewerController extends Controller
                 [
                     'documentFile' => $documentFile->uuid,
                     'page' => $p,
+                    'sid' => $sid,
                 ]
             );
         }
@@ -74,6 +76,7 @@ class DocumentViewerController extends Controller
             [
                 'documentFile' => $documentFile->uuid,
                 'page' => $page,
+                'sid' => $this->sessionBindingToken($request),
             ]
         );
 
@@ -93,6 +96,11 @@ class DocumentViewerController extends Controller
         $documentFile->load('submission');
         Gate::authorize('viewContent', $documentFile);
 
+        $providedSid = (string) $request->query('sid', '');
+        if ($providedSid === '' || ! hash_equals($this->sessionBindingToken($request), $providedSid)) {
+            abort(403, 'Token sesi dokumen tidak valid.');
+        }
+
         if ($page < 1 || ($documentFile->page_count > 0 && $page > $documentFile->page_count)) {
             abort(404);
         }
@@ -111,5 +119,22 @@ class DocumentViewerController extends Controller
             'X-Content-Type-Options' => 'nosniff',
             'X-Total-Pages' => (string) max(1, (int) $documentFile->fresh()->page_count),
         ]);
+    }
+
+    private function sessionBindingToken(Request $request): string
+    {
+        $sessionId = '';
+        if ($request->hasSession()) {
+            if (! $request->session()->has('_viewer_sid')) {
+                $request->session()->put('_viewer_sid', true);
+            }
+            $sessionId = $request->session()->getId();
+        }
+
+        if ($sessionId === '') {
+            $sessionId = 'stateless:'.($request->user()?->id ?? $request->ip());
+        }
+
+        return substr(hash_hmac('sha256', $sessionId, (string) config('app.key')), 0, 16);
     }
 }

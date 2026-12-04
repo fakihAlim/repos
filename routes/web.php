@@ -68,7 +68,7 @@ Route::middleware('auth')->group(function (): void {
     Route::get('/certificates/{certificate:uuid}/download', [CertificateController::class, 'download'])
         ->name('certificates.download');
 
-    Route::middleware('role:petugas_perpus|super_admin')->group(function (): void {
+    Route::middleware(['role:petugas_perpus|super_admin', 'admin.ip'])->group(function (): void {
         Route::get('/staff/queue', ValidationQueue::class)->name('staff.queue');
         Route::get('/staff/review/{submission:uuid}', ReviewSubmission::class)->name('staff.review');
         Route::get('/admin/settings', SystemSettings::class)->name('admin.settings');
